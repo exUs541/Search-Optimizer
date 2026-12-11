@@ -73,7 +73,7 @@
         cursor: pointer; 
         color: #eab308; /* Gold/Yellow */
         margin: 0 !important;
-        margin-left: 25px !important;
+        margin-left: 4px !important;
         padding: 0;
         transition: background 0.2s, transform 0.1s;
         flex-shrink: 0;
@@ -119,6 +119,8 @@
         z-index: 10 !important;
         position: relative !important;
         pointer-events: none;
+        /* Google hides the row around the three dots and only makes the dots visible */
+        visibility: visible !important;
       }
 
       /* Infinite Scroll Loader UI */
@@ -194,6 +196,57 @@
   // Master switch (popup toggle). Stays false until loadConfig() has read the stored value,
   // so a switched-off extension never touches the page, not even for a moment.
   let masterOn = false;
+  // Set when Google stops answering with results, so infinite scroll does not keep asking
+  let infiniteStopped = false;
+
+  // A script left over from before an extension update cannot save any more: reload the tab
+  // instead of showing a change that would be gone with the next search.
+  function persist(data) {
+    try { chrome.storage.local.set(data).catch(() => location.reload()); }
+    catch { location.reload(); }
+  }
+
+  // The three-dots menu of a search result is where the Block and Highlight buttons go.
+  // Google draws that icon differently from one page variant to the next, so the menu's
+  // container counts first and the known icon paths are only the fallback.
+  const DOTS_ICONS = 'svg path[d^="M480-160a80"], svg path[d^="M480-160q-33"], svg path[d^="M12 8c1.1"]';
+
+  // Platform results show a follower count where other results show their address
+  const PLATFORM_DOMAINS = {
+    Facebook: 'facebook.com', Instagram: 'instagram.com', LinkedIn: 'linkedin.com', Pinterest: 'pinterest.com',
+    Reddit: 'reddit.com', TikTok: 'tiktok.com', X: 'x.com', YouTube: 'youtube.com'
+  };
+
+  /**
+   * The site a result belongs to, or null. Some page variants hide the target behind a
+   * Google /goto redirect; the visible address or the platform name stands in then.
+   */
+  function resultDomain(block) {
+    const external = link => {
+      const url = link && new URL(link.getAttribute('href'), location.href);
+      const isGoogle = !url || url.hostname === location.hostname || /^(www\.|translate\.)?google\.[a-z.]+$/.test(url.hostname);
+      return isGoogle ? null : url.hostname;
+    };
+    const titleLink = block.querySelector('a h3')?.closest('a');
+    let host = titleLink
+      ? external(titleLink)
+      : [...block.querySelectorAll('a[href^="http"]')].map(external).find(Boolean);
+    if (!host) {
+      const address = block.querySelector('cite')?.textContent.match(/^(?:https?:\/\/)?((?:[\p{L}\p{N}-]+\.)+\p{L}{2,})(?=$|[\/\s›:?])/u);
+      const siteName = block.querySelector('.VuuXrf')?.textContent.split('·')[0].trim();
+      host = address ? new URL(`https://${address[1]}`).hostname : PLATFORM_DOMAINS[siteName];
+    }
+    return host ? host.replace(/^www\./, '') : null;
+  }
+
+  function resultMenuButtons(root) {
+    const buttons = new Set(root.querySelectorAll('.csDOgf [role="button"]'));
+    root.querySelectorAll(DOTS_ICONS).forEach(path => {
+      const button = path.closest('[role="button"], div[aria-haspopup="true"]');
+      if (button) buttons.add(button);
+    });
+    return [...buttons];
+  }
 
   function isAllTab() {
     const urlParams = new URLSearchParams(window.location.search);
@@ -242,9 +295,9 @@
     });
 
     document.querySelectorAll('h1, h2, h3, h4, [role="heading"]').forEach(el => {
-      const text = (el.innerText || el.textContent || '').toLowerCase().trim();
+      const text = (el.textContent || '').toLowerCase().trim();
       if (
-        text === 'ai overview' || 
+        text === 'ai overview' ||
         text.startsWith('ai overview') || 
         text === 'ai-übersicht' || 
         text.startsWith('ai-übersicht')
@@ -322,7 +375,9 @@
     blockedKeywordRe = buildKeywordRegex(data.blockedKeywords);
     highlightFilters = data.highlightFilters || [];
     highlightKeywords = data.highlightKeywords || [];
+    const wasInfinite = infiniteScrollEnabled;
     infiniteScrollEnabled = data.infiniteScroll === true;
+    if (infiniteScrollEnabled && !wasInfinite) infiniteStopped = false;
     navBtnColor = data.navBtnColor || '#38bdf8';
     navBtnBgColor = data.navBtnBgColor || '#1e293b';
     navBtnsEnabled = data.navBtnsEnabled !== false;
@@ -347,7 +402,7 @@
       // Toggle body classes to trigger CSS hiding rules for search results
       const isImageTab = window.location.href.includes('tbm=isch') || window.location.href.includes('udm=2');
       b.classList.toggle('sbf-show-nav-btns', navBtnsEnabled);
-      b.classList.toggle('sbf-infinite-active', infiniteScrollEnabled);
+      b.classList.toggle('sbf-infinite-active', infiniteScrollEnabled && !infiniteStopped);
       Object.keys(googleModules).forEach(key => {
         let shouldHide = !!googleModules[key];
         if ((key === 'images' || key === 'pasf') && isImageTab) shouldHide = false;
@@ -363,6 +418,9 @@
 
       ensureNavBtns();
       updateNavBtns();
+      placeNavBtns();
+      // A setting may have been switched off: start clean, the scan hides again what it should
+      document.querySelectorAll('.sbf-hidden').forEach(el => el.classList.remove('sbf-hidden'));
       incrementalScan();
     }
   }
@@ -372,7 +430,8 @@
   // ==========================================================================
   // Scans the DOM for specific Google UI components and applies visual logic.
 
-  function scanGoogleTabsOnly() {
+  // restore = also bring back tabs that are no longer hidden (only needed when settings change)
+  function scanGoogleTabsOnly(restore = true) {
     const MORE_TRANSLATIONS = [
       'more', 'mehr', 'plus', 'más', 'altro', 'meer', 'mais', 'diğer', 'więcej', 'ещё', 'больше', 
       'повеche', 'mai mult', 'více', 'flere', 'mer', 'lisää', 'daugiau', 'vairāk', 'rohkem',
@@ -472,6 +531,7 @@
      * Hides or shows top navigation tabs using URL analysis and translations.
      */
     const killTabs = (type, active, exactOnly = false) => {
+      if (!active && !restore) return;
       const allNativeTabs = document.querySelectorAll('div[role="navigation"] a, #hdtb a, #hdtb-tls, .t2051c, g-menu-item, div[role="button"]');
       const rule = tabMatchRules[type];
       if (!rule) return;
@@ -541,6 +601,7 @@
      * Scans headers to find and hide larger module blocks.
      */
     const bruteForceKill = (texts, active) => {
+      if (!active) return; // this walks the whole page: only for modules the user hides
       document.querySelectorAll('h1, h2, h3, h4, h5, h6, [role="heading"], a, g-section-title, #center_col span, #center_col div, #botstuff span, #botstuff div').forEach(el => {
         if (el.closest('div[role="navigation"], #hdtb, #searchform, #header')) return;
 
@@ -563,10 +624,7 @@
               parent = parent.parentElement;
             }
           }
-          if (container) {
-            if (active) container.classList.add('sbf-hidden');
-            else container.classList.remove('sbf-hidden');
-          }
+          if (container) container.classList.add('sbf-hidden');
         }
       });
     };
@@ -625,7 +683,7 @@
     ], googleModules.locations);
 
     // Robust selector fallback to hide images modules containing search images links
-    const hideImages = googleModules.images && !isImageTab;
+    if (!googleModules.images || isImageTab) return;
     document.querySelectorAll('a[href*="tbm=isch"], a[href*="udm=2"]').forEach(link => {
       if (link.closest('div[role="navigation"], #hdtb, #searchform, #header')) return;
       
@@ -634,13 +692,7 @@
       if (!isGoogleSearchLink) return;
 
       const container = link.closest('.MjjYud, .g, .hlcw0c, .v7W49e, .ez8I9c, .ULSxyf');
-      if (container) {
-        if (hideImages) {
-          container.classList.add('sbf-hidden');
-        } else {
-          container.classList.remove('sbf-hidden');
-        }
-      }
+      if (container) container.classList.add('sbf-hidden');
     });
   }
 
@@ -665,6 +717,28 @@
   /**
    * Adjusts the opacity/interactivity of navigation buttons based on current scroll depth.
    */
+  /**
+   * Google can dock a rail to the left edge, with its settings gear at the bottom.
+   * Keeps the buttons to the right of it so they never cover anything there.
+   */
+  function placeNavBtns() {
+    const c = document.getElementById('sbf-nav-btns');
+    if (!c) return;
+    let left = 24;
+    [32, 72, 112].forEach(fromBottom => {
+      document.elementsFromPoint(32, window.innerHeight - fromBottom).forEach(el => {
+        if (c.contains(el)) return;
+        const r = el.getBoundingClientRect();
+        if (r.left > 24 || r.width > 300) return;
+        const pos = getComputedStyle(el).position;
+        if (pos === 'fixed' || pos === 'sticky' || r.height >= window.innerHeight * 0.6) {
+          left = Math.max(left, Math.round(r.right) + 16);
+        }
+      });
+    });
+    c.style.left = `${left}px`;
+  }
+
   function updateNavBtns() {
     const c = document.getElementById('sbf-nav-btns');
     if (c) {
@@ -680,7 +754,7 @@
   function incrementalScan() {
     if (!masterOn) return;
     // Apply global tab modifications (runs on ALL tabs)
-    scanGoogleTabsOnly();
+    if (Object.values(hiddenTabs).some(Boolean)) scanGoogleTabsOnly(false);
 
     if (!isAllTab()) {
       cleanUpAllResultModifications();
@@ -700,10 +774,7 @@
 
     // We use the 3-dots menu button as the universal anchor to find search result blocks.
     // This reliably captures all organic results, video results, and carousel items.
-    document.querySelectorAll('svg path[d^="M12 8c1.1"]').forEach(path => {
-      const dotsSvg = path.closest('svg');
-      const dotsButton = dotsSvg?.closest('[role="button"], div[aria-haspopup="true"]');
-      if (!dotsButton) return;
+    resultMenuButtons(document).forEach(dotsButton => {
 
       // Do not inject block/fav buttons on elements inside specific modules (e.g. Images grid, Knowledge Panel, People Also Ask, etc.)
       const isInsideModule = dotsButton.closest(
@@ -717,7 +788,7 @@
 
       if (outerBlock) {
         // Count how many 3-dots menus are in this outer block
-        const dotsCount = outerBlock.querySelectorAll('svg path[d^="M12 8c1.1"]').length;
+        const dotsCount = resultMenuButtons(outerBlock).length;
         // If there is only one, the entire block (including sitelinks) belongs to this result.
         if (dotsCount === 1) {
           resultBlock = outerBlock;
@@ -729,19 +800,9 @@
       }
       if (!resultBlock) return;
 
-      // Find the primary external link for this result block
-      const links = Array.from(resultBlock.querySelectorAll('a[href^="http"]'));
-      const link = links.find(l => {
-        try { 
-            const hostname = new URL(l.href).hostname;
-            // Only skip internal Google Search links, allow subdomains like support.google.com
-            return hostname !== 'www.google.com' && hostname !== 'google.com'; 
-        } catch (e) { return false; }
-      });
-      if (!link) return;
-
       try {
-        const domain = new URL(link.href).hostname.replace(/^www\./, '');
+        const domain = resultDomain(resultBlock);
+        if (!domain) return;
 
         // 1. Evaluate Visibility (Blocking logic): a blocked domain OR a blocked keyword anywhere in the result
         const isBlocked = searchFilters.includes(domain) || (blockedKeywordRe !== null && blockedKeywordRe.test(getResultText(resultBlock)));
@@ -753,12 +814,12 @@
 
         // 2. Evaluate Highlighting
         if (!isBlocked) {
-          const snippetText = resultBlock.innerText.toLowerCase();
-          const matchesKeyword = highlightKeywords.some(kw => snippetText.includes(kw.toLowerCase()));
+          // Reading the text is costly, so only when keyword highlighting is on
+          const matchesKeyword = highlightEnabled && highlightKeywords.some(kw => getResultText(resultBlock).toLowerCase().includes(kw.toLowerCase()));
           const matchesDomain = highlightFilters.includes(domain);
 
           // Allow highlighting if either global setting is ON or if it's explicitly favorited
-          if ((highlightEnabled && matchesKeyword) || matchesDomain) {
+          if (matchesKeyword || matchesDomain) {
             resultBlock.classList.add('sbf-highlight');
           } else {
             resultBlock.classList.remove('sbf-highlight');
@@ -785,13 +846,14 @@
           blockBtn.title = `Block ${domain}`;
           blockBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"></circle><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line></svg>`;
 
-          blockBtn.onclick = async (e) => {
+          // Both buttons change the page first and save afterwards, so a click shows at once
+          blockBtn.onclick = (e) => {
             e.preventDefault();
             e.stopPropagation();
-            if (!searchFilters.includes(domain)) {
-              searchFilters.push(domain);
-              await chrome.storage.local.set({ searchFilters });
-            }
+            if (searchFilters.includes(domain)) return;
+            searchFilters.push(domain);
+            incrementalScan();
+            persist({ searchFilters });
           };
 
           // --- FAVORITE BUTTON ---
@@ -801,26 +863,14 @@
           favBtn.title = `Highlight ${domain}`;
           favBtn.innerHTML = `<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>`;
 
-          favBtn.onclick = async (e) => {
+          favBtn.onclick = (e) => {
             e.preventDefault();
             e.stopPropagation();
-            const index = highlightFilters.indexOf(domain);
-
-            if (index > -1) {
-              highlightFilters.splice(index, 1);
-              favBtn.classList.remove('is-fav');
-            } else {
-              highlightFilters.push(domain);
-              favBtn.classList.add('is-fav');
-            }
-
-            if (highlightFilters.includes(domain) || highlightKeywords.some(kw => resultBlock.innerText.toLowerCase().includes(kw.toLowerCase()))) {
-              resultBlock.classList.add('sbf-highlight');
-            } else {
-              resultBlock.classList.remove('sbf-highlight');
-            }
-
-            await chrome.storage.local.set({ highlightFilters });
+            highlightFilters = highlightFilters.includes(domain)
+              ? highlightFilters.filter(d => d !== domain)
+              : [...highlightFilters, domain];
+            incrementalScan();
+            persist({ highlightFilters });
           };
 
           // --- INJECTION ---
@@ -832,9 +882,20 @@
           btnGroup.appendChild(favBtn);
           btnGroup.appendChild(blockBtn);
 
-          if (dotsButton.parentNode) {
-            // Insert our group right before the 3-dots button
-            dotsButton.parentNode.insertBefore(btnGroup, dotsButton);
+          // The dots sit in single-item wrappers: next to the button itself our group would
+          // wrap onto a second line. Go up to the row and put the group beside the dots there.
+          let item = dotsButton;
+          while (item !== resultBlock && item.parentElement) {
+            const s = getComputedStyle(item.parentElement);
+            if (s.display.includes('flex') && s.flexDirection.startsWith('row')) break;
+            item = item.parentElement;
+          }
+
+          if (item !== resultBlock && item.parentElement) {
+            btnGroup.style.marginTop = getComputedStyle(item).marginTop;
+            item.after(btnGroup);
+          } else {
+            dotsButton.before(btnGroup);
           }
         }
       } catch (e) { }
@@ -865,7 +926,7 @@
    */
   async function onScroll() {
     updateNavBtns();
-    if (!infiniteScrollEnabled || isFetching) return;
+    if (!infiniteScrollEnabled || infiniteStopped || isFetching) return;
 
     // Trigger zone: 1200 pixels from the bottom of the document
     if ((document.body.offsetHeight - window.innerHeight - window.scrollY) < 1200) {
@@ -881,7 +942,7 @@
           const targetRso = document.getElementById('rso');
           const newRso = doc.querySelector('#rso');
 
-          if (newRso && targetRso) {
+          if (newRso?.children.length && targetRso) {
             // Append incoming child nodes to the existing search results container
             Array.from(newRso.children).forEach(child => targetRso.appendChild(child.cloneNode(true)));
 
@@ -890,8 +951,14 @@
             if (newNext) nextLink.href = newNext.href; else nextLink.remove();
 
             incrementalScan();
+          } else {
+            // No results came back (block page, new markup): give Google's own page links back
+            infiniteStopped = true;
+            document.body.classList.remove('sbf-infinite-active');
           }
         } catch (e) {
+          infiniteStopped = true;
+          document.body.classList.remove('sbf-infinite-active');
           console.error("Infinite scroll failed", e);
         } finally {
           loader?.classList.remove('active');
@@ -916,12 +983,27 @@
   // Primary bootstrapping
   loadConfig();
 
-  // Attach MutationObserver to dynamically process single page app (SPA) DOM changes
-  const obs = new MutationObserver(() => incrementalScan());
+  // Google changes its page all the time and one scan walks all results, so scan at most
+  // every 300 ms: clicks never queue up behind scans. After a quiet spell the scan runs at
+  // once, before the browser paints, so a blocked result Google adds late never shows.
+  let scanTimer = null, lastScan = 0;
+  const scanNow = () => {
+    clearTimeout(scanTimer);
+    scanTimer = null;
+    lastScan = performance.now();
+    incrementalScan();
+    placeNavBtns(); // Google's left rail can render late
+  };
+  const obs = new MutationObserver(() => {
+    const wait = 300 - (performance.now() - lastScan);
+    if (wait <= 0) scanNow();
+    else if (!scanTimer) scanTimer = setTimeout(scanNow, wait);
+  });
   obs.observe(document.body, { childList: true, subtree: true });
 
   // Attach passive scroll listener for high-performance scroll handling
   window.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('resize', placeNavBtns, { passive: true });
 
   // Intercept form submissions to append -noai when AI Overview is set to hide
   document.addEventListener('submit', (e) => {

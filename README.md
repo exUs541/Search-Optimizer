@@ -14,7 +14,7 @@
 *   **⏸ Scroll Pause:** Temporarily pause infinite scroll with a toggle to access the page footer.
 *   **📍 Navigation FAB:** Floating buttons to instantly jump to the **Top** or **Bottom** (Right-Click) of any results page.
 *   **🖼 Image Power Tools:** Directly **View**, **Download**, or **Copy** images from Google Image Search expanded results.
-*   **🎨 Visual Customization:** Hide favicons for a minimalist look and **Highlight Keywords** with your chosen color.
+*   **🎨 Visual Customization:** Hide favicons for a minimalist look and **Highlight Keywords** in your results.
 *   **🛠 Advanced Operators 2.0:** More chips for Exact Match (`""`), Exclude (`-`), and precise **Date Ranges** (`before:`, `after:`).
 
 ---
