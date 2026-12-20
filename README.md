@@ -2,7 +2,7 @@
 
 [![Version](https://img.shields.io/badge/version-2.0.0-blue.svg)](https://chrome.google.com/webstore)
 [![Platform](https://img.shields.io/badge/platform-Chrome-orange.svg)](https://chrome.google.com/webstore)
-[![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-CC%20BY--NC%204.0-lightgrey.svg)](LICENSE)
 
 **Search Optimizer** is a premium browser extension that transforms Google Search into a powerful, clean, and highly customizable tool. Whether you're a power user needing advanced operators or a minimalist wanting a decluttered UI, Search Optimizer gives you total control.
 
@@ -53,7 +53,12 @@ The extension features a modern, neon-accented design optimized for both dark an
 
 ---
 
-## 📄 License
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+## License
+
+This project is licensed under [CC BY-NC 4.0](LICENSE) (Creative Commons Attribution-NonCommercial 4.0 International).
+
+- Free to use, share and adapt for non-commercial purposes.
+- Attribution is required: credit the author (exUs541), link to this repository and the license, and indicate changes.
+- Commercial use only by prior agreement with the author. Commercial licenses are available on request: contact [exUs541](https://github.com/exUs541).
 
 *Developed with ❤️ to make search better.*
