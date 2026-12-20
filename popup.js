@@ -1,7 +1,7 @@
 /**
  * Search Optimizer - Popup Script
  * This script handles the interactive UI of the extension's popup,
- * including theme application, tab switching, and filter management.
+ * including tab switching and filter management.
  */
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -22,61 +22,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   let blockedKeywords = store.blockedKeywords || [];
   let highlightFilters = store.highlightFilters || [];
   let highlightKeywords = store.highlightKeywords || [];
-
-  // --- Design Element References ---
-  // Mapping UI elements for color picking and hex display
-  const colorPrimary = document.getElementById('color-primary');
-  const hexPrimary = document.getElementById('hex-primary');
-  const colorBg = document.getElementById('color-bg');
-  const hexBg = document.getElementById('hex-bg');
-  const colorSecondary = document.getElementById('color-secondary');
-  const hexSecondary = document.getElementById('hex-secondary');
-  const colorNav = document.getElementById('color-nav');
-  const hexNav = document.getElementById('hex-nav');
-  const colorNavBg = document.getElementById('color-nav-bg');
-  const hexNavBg = document.getElementById('hex-nav-bg');
-
-  // Preset theme definitions
-  const themes = {
-    midnight: { p: '#38bdf8', b: '#0f172a', s: '#1e293b' },
-    ocean: { p: '#0ea5e9', b: '#082f49', s: '#0c4a6e' },
-    forest: { p: '#10b981', b: '#064e3b', s: '#065f46' },
-    sunset: { p: '#f43f5e', b: '#450a0a', s: '#881337' },
-    cyber: { p: '#d946ef', b: '#2e1065', s: '#4c1d95' },
-    classic: { p: '#6366f1', b: '#111111', s: '#1f2937' }
-  };
-
-  // --- Utility Functions ---
-  
-  // Syncs the color picker value to the HEX text input
-  const syncHex = (picker, hexInput) => { hexInput.value = picker.value.toUpperCase(); };
-
-  // Converts HEX color code to RGBA string for transparency effects
-  const hexToRgba = (hex, alpha) => {
-    const r = parseInt(hex.slice(1, 3), 16);
-    const g = parseInt(hex.slice(3, 5), 16);
-    const b = parseInt(hex.slice(5, 7), 16);
-    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-  };
-
-  // Applies the chosen theme colors to the document's CSS variables
-  const applyThemeToUI = (colors, navColor, navBg) => {
-    const r = document.documentElement;
-    r.style.setProperty('--primary', colors.p);
-    r.style.setProperty('--primary-hover', hexToRgba(colors.p, 0.8));
-    r.style.setProperty('--bg-main', colors.b);
-    r.style.setProperty('--bg-card', colors.s);
-    r.style.setProperty('--border', colors.s);
-    r.style.setProperty('--bg-input', colors.s);
-    r.style.setProperty('--accent-glow', hexToRgba(colors.p, 0.15));
-    
-    // Update input values in the Design tab
-    colorPrimary.value = colors.p; syncHex(colorPrimary, hexPrimary);
-    colorBg.value = colors.b; syncHex(colorBg, hexBg);
-    colorSecondary.value = colors.s; syncHex(colorSecondary, hexSecondary);
-    if (navColor) { colorNav.value = navColor; syncHex(colorNav, hexNav); }
-    if (navBg) { colorNavBg.value = navBg; syncHex(colorNavBg, hexNavBg); }
-  };
 
   // Sends a message to all open Google Search tabs to apply changes instantly
   const triggerLiveUpdate = async () => {
@@ -109,28 +54,35 @@ document.addEventListener('DOMContentLoaded', async () => {
       advancedSearch: document.getElementById('advanced-search').checked,
       navBtnsEnabled: document.getElementById('nav-btns-enabled').checked,
       highlightEnabled: document.getElementById('highlight-enabled').checked,
-      highlightColor: colorPrimary.value,
       googleModules, 
       hiddenTabs, 
       searchFilters, 
       blockedKeywords,
       highlightFilters,
-      highlightKeywords,
-      themeColors: { p: colorPrimary.value, b: colorBg.value, s: colorSecondary.value },
-      navBtnColor: colorNav.value,
-      navBtnBgColor: colorNavBg.value
+      highlightKeywords
     });
     await triggerLiveUpdate();
   };
 
   // --- UI Initialization ---
   
-  // Load initial theme and checkbox states from storage
-  applyThemeToUI(store.themeColors || themes.midnight, store.navBtnColor || themes.midnight.p, store.navBtnBgColor || themes.midnight.s);
+  // Load initial checkbox states from storage
   document.getElementById('infinite-scroll').checked = !!store.infiniteScroll;
   document.getElementById('advanced-search').checked = store.advancedSearch !== false;
   document.getElementById('nav-btns-enabled').checked = store.navBtnsEnabled !== false;
   document.getElementById('highlight-enabled').checked = !!store.highlightEnabled;
+
+  // Master switch: while it is off Search Optimizer leaves Google's search pages untouched.
+  const masterEnabled = document.getElementById('master-enabled');
+  const offNote = document.getElementById('off-note');
+  const renderEnabled = (on) => {
+    masterEnabled.checked = on;
+    document.body.classList.toggle('ext-off', !on);
+    offNote.hidden = on;
+    document.querySelectorAll('.tabs-nav, .tab-content').forEach(el => { el.inert = !on; });
+  };
+  renderEnabled(store.extensionEnabled !== false);
+  masterEnabled.onchange = () => chrome.storage.local.set({ extensionEnabled: masterEnabled.checked });
 
   // Restore last active tab
   if (store.lastActiveTab) {
@@ -225,40 +177,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       await saveAll();
     };
   });
-
-  // --- Event Listeners: Design & Customization ---
-
-  // Handle preset theme selection
-  document.querySelectorAll('.theme-preset').forEach(btn => {
-    btn.onclick = async () => { 
-      const c = themes[btn.dataset.theme]; 
-      applyThemeToUI(c, c.p, c.s); 
-      await saveAll(); 
-    };
-  });
-
-  // Helper to link a color picker input with its corresponding HEX text field
-  const setupColorPair = (picker, hex) => {
-    picker.oninput = async () => { 
-      syncHex(picker, hex); 
-      applyThemeToUI({ p: colorPrimary.value, b: colorBg.value, s: colorSecondary.value }, colorNav.value, colorNavBg.value); 
-      await saveAll(); 
-    };
-    hex.oninput = async () => { 
-      if (/^#[0-9A-F]{6}$/i.test(hex.value)) { 
-        picker.value = hex.value; 
-        applyThemeToUI({ p: colorPrimary.value, b: colorBg.value, s: colorSecondary.value }, colorNav.value, colorNavBg.value); 
-        await saveAll(); 
-      } 
-    };
-  };
-  
-  // Set up all color input pairs in the Design tab
-  setupColorPair(colorPrimary, hexPrimary); 
-  setupColorPair(colorBg, hexBg); 
-  setupColorPair(colorSecondary, hexSecondary);
-  setupColorPair(colorNav, hexNav); 
-  setupColorPair(colorNavBg, hexNavBg);
 
   // --- Event Listeners: Fun & External Links ---
 
@@ -424,6 +342,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Sync state with storage when changes occur externally (e.g. direct webpage clicks)
   chrome.storage.onChanged.addListener(async (changes, areaName) => {
     if (areaName === 'local') {
+      if (changes.extensionEnabled) renderEnabled(changes.extensionEnabled.newValue !== false);
       const latestStore = await chrome.storage.local.get(null);
       
       // Update lists and counts (we do not sync googleModules or hiddenTabs as they are only modified in popup)

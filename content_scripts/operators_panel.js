@@ -2,7 +2,9 @@
   'use strict';
   
   let observer = null;
-  let isAdvancedSearchEnabled = true;
+  // False until syncConfig() has read the stored settings (including the master switch),
+  // so a switched-off extension never shows its gear icon, not even for a moment.
+  let isAdvancedSearchEnabled = false;
 
   function isAllTab() {
     const urlParams = new URLSearchParams(window.location.search);
@@ -12,8 +14,8 @@
   }
 
   async function syncConfig() {
-    const data = await chrome.storage.local.get(['advancedSearch']);
-    isAdvancedSearchEnabled = data.advancedSearch !== false;
+    const data = await chrome.storage.local.get(['advancedSearch', 'extensionEnabled']);
+    isAdvancedSearchEnabled = data.advancedSearch !== false && data.extensionEnabled !== false;
     updateUIState();
   }
 
@@ -56,9 +58,10 @@
       .sop-gear-icon { display: none !important; }
       html.sop-adv-enabled .sop-gear-icon { 
         display: flex !important; align-items: center; justify-content: center; 
-        width: 40px; height: 40px; cursor: pointer; color: #bfbfbf; 
-        transition: background 0.2s, color 0.2s; border-radius: 50%; 
-        margin-right: 2px; flex-shrink: 0; 
+        width: 40px; height: 40px; cursor: pointer; color: #bfbfbf;
+        transition: background 0.2s, color 0.2s; border-radius: 50%;
+        /* -8px: the 40px hover circle must not make Google's 24px icon row taller */
+        margin: -8px 2px -8px 0; align-self: center; flex-shrink: 0;
       }
       .sop-gear-icon:hover { color: #202124; background: rgba(60,64,67,.08); }
       @media (prefers-color-scheme: dark) {
@@ -212,7 +215,13 @@
 
     if (document.getElementById('sop-btn-search')) return;
 
-    const anchor = document.querySelector('div[aria-label="Search by voice"], div[aria-label="Sprachsuche"], .XNo29b, .M2vUub, button[type="submit"], .Tg7LZd');
+    // Search box only, in order of preference: mic, image search, submit button.
+    // The jsname selectors work in every interface language.
+    const form = document.querySelector('[name="q"]')?.closest('form');
+    if (!form) return;
+    const anchor = ['div[jsname="F7uqIe"]', 'div[aria-label="Search by voice"]', 'div[aria-label="Sprachsuche"]',
+      'div[jsname="R5mgy"]', '.Tg7LZd', 'button[type="submit"]']
+      .reduce((found, selector) => found || form.querySelector(selector), null);
     if (!anchor) return;
 
     const btn = document.createElement('div');
@@ -230,7 +239,17 @@
       document.getElementById('sop-overlay').classList.add('open');
     };
     
-    anchor.tagName === 'DIV' ? anchor.before(btn) : anchor.after(btn);
+    // Google wraps each icon in inline/block boxes: a button next to the icon itself would
+    // stack on top of it. Go up to the row that lays the icons out side by side.
+    let slot = anchor;
+    while (slot !== form && slot.parentElement) {
+      const s = getComputedStyle(slot.parentElement);
+      if (s.display.includes('flex') && s.flexDirection.startsWith('row')) break;
+      slot = slot.parentElement;
+    }
+    if (slot === form) slot = anchor;
+
+    anchor.tagName === 'DIV' ? slot.before(btn) : slot.after(btn);
   }
 
   function startObserver() {
