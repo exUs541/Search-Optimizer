@@ -1,10 +1,18 @@
 # 🔍 Search Optimizer
 
-[![Version](https://img.shields.io/badge/version-2.0.0-blue.svg)](https://chrome.google.com/webstore)
-[![Platform](https://img.shields.io/badge/platform-Chrome-orange.svg)](https://chrome.google.com/webstore)
+[![Chrome Web Store](https://img.shields.io/badge/Chrome%20Web%20Store-Install-4285F4?logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/dbmhbnmbodpdkhhifkpckaafanchciej)
+[![Microsoft Edge Add-ons](https://img.shields.io/badge/Edge%20Add--ons-Install-0078D4?logo=microsoftedge&logoColor=white)](https://microsoftedge.microsoft.com/addons/detail/search-filter-site-bloc/plonjcofdcfonocbhjlgljniadkidnig)
+[![Version](https://img.shields.io/badge/version-2.6.1-blue.svg)](manifest.json)
 [![License](https://img.shields.io/badge/license-CC%20BY--NC%204.0-lightgrey.svg)](LICENSE)
 
 **Search Optimizer** is a premium browser extension that transforms Google Search into a powerful, clean, and highly customizable tool. Whether you're a power user needing advanced operators or a minimalist wanting a decluttered UI, Search Optimizer gives you total control.
+
+---
+
+## 📥 Install
+
+- **Chrome, Brave and other Chromium browsers:** [Chrome Web Store](https://chromewebstore.google.com/detail/dbmhbnmbodpdkhhifkpckaafanchciej)
+- **Microsoft Edge:** [Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/search-filter-site-bloc/plonjcofdcfonocbhjlgljniadkidnig)
 
 ---
 
